@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  XDELTA_EXE: xdelta-mf
+
 jobs:
   clang-format:
     name: clang-format check
@@ -211,7 +214,7 @@ jobs:
         run: cmake --build build --config Release -j
 
       - name: Block-device source test
-        run: ./testing/blockdev_test.sh ./build/xdelta3
+        run: ./testing/blockdev_test.sh "./build/$XDELTA_EXE"
 
   go-regtest:
     name: go regression harness
@@ -235,5 +238,5 @@ jobs:
 
       - name: Run harness (smoke + small offset tests)
         working-directory: xdelta3/go
-        run: go run . -xdelta3 "$GITHUB_WORKSPACE/xdelta3/build/xdelta3" -min-offset 20 -max-offset 22
+        run: go run . -xdelta3 "$GITHUB_WORKSPACE/xdelta3/build/$XDELTA_EXE" -min-offset 20 -max-offset 22
 

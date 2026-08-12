@@ -28,7 +28,7 @@ xdelta3 -d -s SOURCE < OUT > TARGET
 
 Repeat `-s SOURCE -t TARGET` for each file pair.
 
-Create one patch for two files:
+Example: Create one patch for two files:
 
 ```sh
 xdelta3 -e \

@@ -253,6 +253,7 @@ endif()
 # xdelta3 - the command-line tool / library driver
 # ---------------------------------------------------------------------------
 add_executable(xdelta3 xdelta3.c)
+set_target_properties(xdelta3 PROPERTIES OUTPUT_NAME "xdelta-mf")
 xd3_configure_target(xdelta3)
 target_compile_definitions(xdelta3 PRIVATE
   REGRESSION_TEST=1 SECONDARY_DJW=1 SECONDARY_FGK=$<BOOL:${XD3_SECONDARY_FGK}>

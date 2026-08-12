@@ -1,3 +1,36 @@
+# xdelta-multifile
+
+xdelta-multifile is a fork of xdelta3 adding native multifile VCDIFF
+patches. A single patch can encode and apply multiple source/target file
+pairs while preserving normal xdelta3 behavior for single-file patches.
+
+## Multifile usage
+
+Repeat `-s SOURCE -t TARGET` for each file pair.
+
+Example: Create one patch for two files:
+
+```sh
+xdelta-mf -e \
+    -s source-1 -t target-1 \
+    -s source-2 -t target-2 \
+    delta_file
+```
+
+Apply the patch:
+
+```sh
+xdelta-mf -d \
+    -s source-1 -t target-1 \
+    -s source-2 -t target-2 \
+    delta_file
+```
+
+The file pairs are ordered and must be supplied in the same order when decoding. One `-s/-t` pair produces or accepts a standard patch; two or more pairs use the multifile format.
+
+
+Original Xdelta documentation follows
+
 # Xdelta
 
 [![CI](https://github.com/jmacd/xdelta/actions/workflows/ci.yml/badge.svg)](https://github.com/jmacd/xdelta/actions/workflows/ci.yml)
