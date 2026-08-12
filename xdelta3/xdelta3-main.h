@@ -487,7 +487,9 @@ void xprintf(const char *fmt, ...) {
 static int main_version(void) {
   /* $Format: "  XPR(NTR \"Xdelta version $Xdelta3Version$, Copyright (C)
    * Joshua MacDonald\\n\");" $ */
-  XPR(NTR "Xdelta version 3.2.0, Copyright (C) Joshua MacDonald\n");
+  XPR(NTR "Xdelta Multifile version 3.2.0-mf1\n");
+  XPR(NTR "Based on Xdelta version 3.2.0\n");
+  XPR(NTR "Copyright (C) Joshua MacDonald and contributors\n");
   XPR(NTR "Xdelta comes with ABSOLUTELY NO WARRANTY.\n");
   XPR(NTR "Licensed under the Apache License, Version 2.0\n");
   XPR(NTR "See \"LICENSE\" for details.\n");
