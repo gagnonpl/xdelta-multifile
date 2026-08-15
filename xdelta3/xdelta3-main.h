@@ -487,7 +487,7 @@ void xprintf(const char *fmt, ...) {
 static int main_version(void) {
   /* $Format: "  XPR(NTR \"Xdelta version $Xdelta3Version$, Copyright (C)
    * Joshua MacDonald\\n\");" $ */
-  XPR(NTR "Xdelta Multifile version 3.2.0-mf1\n");
+  XPR(NTR "Xdelta Multifile version 3.2.0-mf1-debug1\n");
   XPR(NTR "Based on Xdelta version 3.2.0\n");
   XPR(NTR "Copyright (C) Joshua MacDonald and contributors\n");
   XPR(NTR "Xdelta comes with ABSOLUTELY NO WARRANTY.\n");
@@ -1053,16 +1053,44 @@ static int main_blockdev_size(int fd, xoff_t *size) {
 int main_file_stat(main_file *xfile, xoff_t *size) {
   int ret = 0;
 #if XD3_WIN32
-  if (GetFileType(xfile->file) != FILE_TYPE_DISK) {
-    return -1;
+  {
+    DWORD file_type;
+    DWORD last_error;
+
+    /* GetFileType() only has a meaningful GetLastError() value when it
+     * returns FILE_TYPE_UNKNOWN, so clear it first for useful diagnostics. */
+    SetLastError(NO_ERROR);
+    file_type = GetFileType(xfile->file);
+    last_error = GetLastError();
+
+    if (file_type != FILE_TYPE_DISK) {
+      XPR(NT "file stat failed: %s: GetFileType=%lu "
+             "(DISK=%lu CHAR=%lu PIPE=%lu UNKNOWN=%lu), "
+             "GetLastError=%lu%s%s\n",
+          xfile->filename != NULL ? xfile->filename : "(unknown)",
+          (unsigned long)file_type, (unsigned long)FILE_TYPE_DISK,
+          (unsigned long)FILE_TYPE_CHAR, (unsigned long)FILE_TYPE_PIPE,
+          (unsigned long)FILE_TYPE_UNKNOWN, (unsigned long)last_error,
+          last_error != NO_ERROR ? ": " : "",
+          last_error != NO_ERROR ? xd3_mainerror((int)last_error) : "");
+      return -1;
+    }
   }
 #if (_WIN32_WINNT >= 0x0500)
   {
     LARGE_INTEGER li;
     if (GetFileSizeEx(xfile->file, &li) == 0) {
-      return get_errno();
+      int stat_error = get_errno();
+      XPR(NT "file stat failed: %s: GetFileSizeEx error %d: %s\n",
+          xfile->filename != NULL ? xfile->filename : "(unknown)",
+          stat_error, xd3_mainerror(stat_error));
+      return stat_error;
     }
     *size = li.QuadPart;
+    if (option_verbose > 1) {
+      XPR(NT "file stat: %s: size=%" XD3_Q "u bytes\n",
+          xfile->filename != NULL ? xfile->filename : "(unknown)", *size);
+    }
   }
 #else
   {
@@ -1117,6 +1145,9 @@ static int main_filename_size(const char *filename, xoff_t *size) {
   if (ret == 0) {
     *size = file_size;
   } else {
+    XPR(NT "cannot determine file size: %s (stat result %d%s%s)\n",
+        filename, ret, ret != -1 ? ": " : "",
+        ret != -1 ? xd3_mainerror(ret) : "");
     ret = XD3_INVALID_INPUT;
   }
 
@@ -4311,6 +4342,13 @@ static int begin_decode_pair(xd3_stream *stream, main_file_job *job,
   XD3_ASSERT(stream->src == NULL);
   XD3_ASSERT(pair_idx < job->pair_count);
 
+  if (option_verbose) {
+    XPR(NT "multifile decode: begin pair %u/%u: %s -> %s\n",
+        (unsigned)(pair_idx + 1), (unsigned)job->pair_count,
+        job->pairs[pair_idx].src_filename,
+        job->pairs[pair_idx].tgt_filename);
+  }
+
   main_file_init(sfile);
   sfile->filename = job->pairs[pair_idx].src_filename;
   sfile->flags = RD_FIRST | RD_NONEXTERNAL;
@@ -4343,6 +4381,12 @@ static int end_decode_pair(xd3_stream *stream, main_file_job *job,
                            main_file *ofile) {
 
   int result = 0;
+
+  if (option_verbose) {
+    XPR(NT "multifile decode: end pair %u/%u at window %" XD3_Q "u\n",
+        (unsigned)(pair_idx + 1), (unsigned)job->pair_count,
+        stream->dec_window_count);
+  }
 
 #if XD3_ARMOR
   /* Armor: verify the reconstructed target */
@@ -4383,6 +4427,43 @@ static int end_decode_pair(xd3_stream *stream, main_file_job *job,
 
 static int same_filename(const char *a, const char *b) {
   return a != NULL && b != NULL && strcmp(a, b) == 0;
+}
+
+static void main_debug_multifile_job(xd3_cmd cmd, main_file_job *job) {
+  uint32_t i;
+
+  if (!option_verbose) {
+    return;
+  }
+
+  XPR(NT "multifile debug: mode=%s pairs=%u patch=%s\n",
+      cmd == CMD_DECODE ? "decode" : "encode", (unsigned)job->pair_count,
+      job->patch_filename != NULL ? job->patch_filename : "(null)");
+
+#if XD3_WIN32
+  {
+    char cwd[4096];
+    DWORD cwd_len = GetCurrentDirectoryA((DWORD)sizeof(cwd), cwd);
+    if (cwd_len != 0 && cwd_len < sizeof(cwd)) {
+      XPR(NT "multifile debug: cwd=%s\n", cwd);
+    } else {
+      DWORD cwd_error = GetLastError();
+      XPR(NT "multifile debug: GetCurrentDirectory failed/truncated: "
+             "%lu%s%s\n",
+          (unsigned long)cwd_error, cwd_error != NO_ERROR ? ": " : "",
+          cwd_error != NO_ERROR ? xd3_mainerror((int)cwd_error) : "");
+    }
+  }
+#endif
+
+  for (i = 0; i < job->pair_count; i++) {
+    XPR(NT "multifile debug: pair %u source=%s\n", (unsigned)(i + 1),
+        job->pairs[i].src_filename != NULL ? job->pairs[i].src_filename
+                                           : "(null)");
+    XPR(NT "multifile debug: pair %u target=%s\n", (unsigned)(i + 1),
+        job->pairs[i].tgt_filename != NULL ? job->pairs[i].tgt_filename
+                                           : "(null)");
+  }
 }
 
 static int main_validate_multifile_paths(xd3_cmd cmd, main_file_job *job) {
@@ -4742,7 +4823,9 @@ encode_fail:
 #endif
 
 static int main_input_multifile_decode(main_file_job *job) {
-  int ret;
+  int ret = 0;
+  const char *decode_step = "initialization";
+  uint32_t pair_idx = 0;
   size_t nread = 0;
   usize_t winsize;
   int stream_flags = 0;
@@ -4769,6 +4852,11 @@ static int main_input_multifile_decode(main_file_job *job) {
 
   ifile->filename = job->patch_filename;
   ifile->flags = RD_FIRST | RD_MAININPUT;
+  decode_step = "opening patch file";
+  if (option_verbose) {
+    XPR(NT "multifile decode: opening patch %s\n",
+        ifile->filename != NULL ? ifile->filename : "(stdin)");
+  }
   if (ifile->filename != NULL) {
     if ((ret = main_file_open(ifile, ifile->filename, XO_READ)) != 0) {
       goto decode_fail;
@@ -4811,6 +4899,7 @@ static int main_input_multifile_decode(main_file_job *job) {
   config.getblk = main_getblk_func;
   config.flags = stream_flags;
 
+  decode_step = "configuring secondary compression";
   if ((ret = main_set_secondary_flags(&config)) != 0) {
     XPR(NT "%s\n", xd3_strerror(ret));
     goto decode_fail;
@@ -4821,6 +4910,7 @@ static int main_input_multifile_decode(main_file_job *job) {
   last_total_in = 0;
   last_total_out = 0;
 
+  decode_step = "configuring decoder stream";
   if ((ret = xd3_config_stream(&stream, &config)) != 0) {
     XPR(NT XD3_LIB_ERRMSG(&stream, ret));
     /* xd3_config_stream() may have partially initialized the stream.
@@ -4834,7 +4924,6 @@ static int main_input_multifile_decode(main_file_job *job) {
   /* This times each window. */
   get_millisecs_since();
 
-  uint32_t pair_idx = 0;
   /* Main input loop. */
   do {
     xoff_t input_offset;
@@ -4847,6 +4936,7 @@ static int main_input_multifile_decode(main_file_job *job) {
 
     try_read = (usize_t)xd3_min((xoff_t)config.winsize, input_remain);
 
+    decode_step = "reading patch input";
     if ((ret = main_read_primary_input(ifile, main_bdata, try_read, &nread))) {
       goto decode_fail;
     }
@@ -4883,17 +4973,20 @@ static int main_input_multifile_decode(main_file_job *job) {
                "decode it with a single source/target pair\n");
         goto decode_fail;
       }
+      decode_step = "reading multifile header";
       if ((ret = main_get_multiheader(&stream, job)) != 0) {
         XPR(NT "problem reading multifile header: %s\n",
             stream.msg != NULL ? stream.msg : xd3_strerror(ret));
         goto decode_fail;
       }
 
-      if (main_get_multifile_appheader(&stream, job) != 0) {
+      decode_step = "reading multifile application header";
+      if ((ret = main_get_multifile_appheader(&stream, job)) != 0) {
         goto decode_fail;
       }
 
 #if XD3_ARMOR
+      decode_step = "verifying source hashes";
       if ((ret = main_verify_multifile_sources(job)) != 0) {
         result = ret;
         goto decode_fail;
@@ -4907,6 +5000,7 @@ static int main_input_multifile_decode(main_file_job *job) {
         goto decode_fail;
       }
 
+      decode_step = "opening first source pair";
       if ((ret = begin_decode_pair(&stream, job, pair_idx, sfile, ofile,
                                    &source)) != 0) {
         goto decode_fail;
@@ -4936,11 +5030,13 @@ static int main_input_multifile_decode(main_file_job *job) {
        * application header.  (Or longer if there are skipped
        * windows, but I can't think of any reason not to delay
        * open.) */
+      decode_step = "opening target output";
       if (ofile != NULL && !main_file_isopen(ofile) &&
           (ret = main_open_output(&stream, ofile)) != 0) {
         goto decode_fail;
       }
 
+      decode_step = "writing target output";
       if ((ret = main_write_output(&stream, ofile)) &&
           (ret != PRINTHDR_SPECIAL)) {
         goto decode_fail;
@@ -4973,6 +5069,7 @@ static int main_input_multifile_decode(main_file_job *job) {
       }
 
       if ((usize_t)stream.dec_window_count == job->pairs[pair_idx].end_window) {
+        decode_step = "finishing target pair";
         if ((ret = end_decode_pair(&stream, job, pair_idx, sfile, ofile)) !=
             0) {
           goto decode_fail;
@@ -4982,6 +5079,7 @@ static int main_input_multifile_decode(main_file_job *job) {
         pair_idx++;
 
         if (pair_idx < job->pair_count) {
+          decode_step = "opening next source pair";
           if ((ret = begin_decode_pair(&stream, job, pair_idx, sfile, ofile,
                                        &source)) != 0) {
             goto decode_fail;
@@ -4995,6 +5093,7 @@ static int main_input_multifile_decode(main_file_job *job) {
     }
 
     default:
+      decode_step = "decoding VCDIFF stream";
       /* input_func() error */
       XPR(NT XD3_LIB_ERRMSG(&stream, ret));
       if (!option_quiet && ret == XD3_INVALID_INPUT && sfile != NULL &&
@@ -5032,6 +5131,7 @@ done:
         100.0 * nwrite / ifile->nread);
   }
 
+  decode_step = "closing decoder stream";
   if ((ret = xd3_close_stream(&stream))) {
     XPR(NT XD3_LIB_ERRMSG(&stream, ret));
     goto decode_fail;
@@ -5047,6 +5147,15 @@ done:
   return EXIT_SUCCESS;
 
 decode_fail:
+  if (!option_quiet) {
+    XPR(NT "multifile decode failed during %s: last_ret=%d, pair=%u/%u, "
+           "current_window=%" XD3_Q "u, decoded_windows=%" XD3_Q "u%s%s\n",
+        decode_step, ret,
+        (unsigned)(pair_idx < job->pair_count ? pair_idx + 1 : pair_idx),
+        (unsigned)job->pair_count, stream.current_window,
+        stream.dec_window_count, stream.msg != NULL ? ", stream message: " : "",
+        stream.msg != NULL ? stream.msg : "");
+  }
 #if XD3_ARMOR
   armor_target_active = 0;
 #endif
@@ -5668,6 +5777,8 @@ takearg:
 
       job.patch_filename = argv[0];
 
+      main_debug_multifile_job(cmd, &job);
+
       if ((ret = main_validate_multifile_paths(cmd, &job)) != 0) {
         goto cleanup;
       }
@@ -5678,7 +5789,17 @@ takearg:
 
           ret = main_filename_size(job.pairs[pair_idx].src_filename, &src_size);
           if (ret != 0) {
+            XPR(NT "multifile preflight failed for source %u/%u: %s\n",
+                (unsigned)(pair_idx + 1), (unsigned)job.pair_count,
+                job.pairs[pair_idx].src_filename);
             goto cleanup;
+          }
+
+          if (option_verbose) {
+            XPR(NT "multifile preflight: source %u/%u size=%" XD3_Q
+                   "u bytes: %s\n",
+                (unsigned)(pair_idx + 1), (unsigned)job.pair_count, src_size,
+                job.pairs[pair_idx].src_filename);
           }
 
           if (src_size == 0) {
@@ -5693,7 +5814,18 @@ takearg:
             ret = main_filename_size(job.pairs[pair_idx].tgt_filename,
                                      &job.pairs[pair_idx].tgt_size);
             if (ret != 0) {
+              XPR(NT "multifile preflight failed for target %u/%u: %s\n",
+                  (unsigned)(pair_idx + 1), (unsigned)job.pair_count,
+                  job.pairs[pair_idx].tgt_filename);
               goto cleanup;
+            }
+
+            if (option_verbose) {
+              XPR(NT "multifile preflight: target %u/%u size=%" XD3_Q
+                     "u bytes: %s\n",
+                  (unsigned)(pair_idx + 1), (unsigned)job.pair_count,
+                  job.pairs[pair_idx].tgt_size,
+                  job.pairs[pair_idx].tgt_filename);
             }
 
             if (job.pairs[pair_idx].tgt_size == 0) {
