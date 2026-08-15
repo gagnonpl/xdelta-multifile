@@ -487,7 +487,7 @@ void xprintf(const char *fmt, ...) {
 static int main_version(void) {
   /* $Format: "  XPR(NTR \"Xdelta version $Xdelta3Version$, Copyright (C)
    * Joshua MacDonald\\n\");" $ */
-  XPR(NTR "Xdelta Multifile version 3.2.0-mf1\n");
+  XPR(NTR "Xdelta Multifile version 3.2.0-mf2\n");
   XPR(NTR "Based on Xdelta version 3.2.0\n");
   XPR(NTR "Copyright (C) Joshua MacDonald and contributors\n");
   XPR(NTR "Xdelta comes with ABSOLUTELY NO WARRANTY.\n");
@@ -1117,6 +1117,19 @@ static int main_filename_size(const char *filename, xoff_t *size) {
   if (ret == 0) {
     *size = file_size;
   } else {
+#if XD3_WIN32
+    /* main_file_stat() returns -1 when GetFileType() says this is not
+     * a regular disk file. */
+    if (ret == -1) {
+      XPR(NT "cannot determine file size: %s: not a regular disk file\n",
+          filename);
+    } else
+#endif
+    {
+      XPR(NT "cannot determine file size: %s: %s\n", filename,
+          xd3_mainerror(ret));
+    }
+
     ret = XD3_INVALID_INPUT;
   }
 
@@ -5678,6 +5691,8 @@ takearg:
 
           ret = main_filename_size(job.pairs[pair_idx].src_filename, &src_size);
           if (ret != 0) {
+            XPR(NT "multifile source %u/%u could not be inspected\n",
+                (unsigned)(pair_idx + 1), (unsigned)job.pair_count);
             goto cleanup;
           }
 
@@ -5693,6 +5708,8 @@ takearg:
             ret = main_filename_size(job.pairs[pair_idx].tgt_filename,
                                      &job.pairs[pair_idx].tgt_size);
             if (ret != 0) {
+              XPR(NT "multifile target %u/%u could not be inspected\n",
+                  (unsigned)(pair_idx + 1), (unsigned)job.pair_count);
               goto cleanup;
             }
 
